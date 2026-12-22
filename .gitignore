@@ -1,0 +1,11 @@
+backend/target/
+backend/project/target/
+backend/project/project/
+backend/.bsp/
+backend/logs/
+backend/storage/
+frontend/node_modules/
+frontend/dist/
+frontend/.angular/
+.idea/
+.vscode/

@@ -1,0 +1,24 @@
+# Authentification
+POST    /api/auth/register                 controllers.AuthController.register()
+POST    /api/auth/register-kyc             controllers.AuthController.registerKyc()
+POST    /api/auth/login                    controllers.AuthController.login()
+GET     /api/auth/me                       controllers.AuthController.me()
+GET     /api/auth/kyc/documents/:kind      controllers.AuthController.kycDocument(kind: String)
+
+# Portefeuilles
+GET     /api/wallets                       controllers.WalletController.list()
+POST    /api/wallets                       controllers.WalletController.create()
+GET     /api/wallets/:id                   controllers.WalletController.get(id: Long)
+PUT     /api/wallets/:id/limits            controllers.WalletController.updateLimits(id: Long)
+PUT     /api/wallets/:id/status            controllers.WalletController.updateStatus(id: Long)
+POST    /api/wallets/:id/deposit           controllers.TransactionController.deposit(id: Long)
+POST    /api/wallets/:id/withdraw          controllers.TransactionController.withdraw(id: Long)
+
+# Transferts et historique
+POST    /api/transfers                     controllers.TransactionController.transfer()
+GET     /api/transactions                  controllers.TransactionController.history(walletId: Option[Long], txType: Option[String], status: Option[String], page: Int ?= 0, size: Int ?= 20)
+GET     /api/transactions/:reference       controllers.TransactionController.byReference(reference: String)
+
+# Tableau de bord et journal
+GET     /api/dashboard                     controllers.DashboardController.summary()
+GET     /api/audit                         controllers.DashboardController.audit(page: Int ?= 0, size: Int ?= 50)

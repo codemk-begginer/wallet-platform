@@ -1,0 +1,21 @@
+﻿services:
+  oracle:
+    image: gvenzl/oracle-free:23-slim
+    container_name: wallet-oracle
+    ports:
+      - "1521:1521"
+    environment:
+      ORACLE_PASSWORD: OracleAdmin123
+      APP_USER: wallet
+      APP_USER_PASSWORD: wallet
+    volumes:
+      - oracle-data:/opt/oracle/oradata
+    healthcheck:
+      test: ["CMD", "healthcheck.sh"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+volumes:
+  oracle-data:
