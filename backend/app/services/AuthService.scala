@@ -39,7 +39,7 @@ class AuthService @Inject() (
         throw AppException.conflict("EMAIL_TAKEN", "Un compte existe déjà avec cette adresse email")
       val user = users.insert(email, fullName, BCrypt.hashpw(req.password, BCrypt.gensalt(10)))
       audit.log(Some(user.id), "USER_REGISTERED", Some("USER"), Some(user.id.toString), Some(email), Some(ip))
-      (jwt.issue(user.id, user.email), UserView.from(user))
+      (jwt.issue(user.id, user.email, user.role), UserView.from(user))
     }
   }
 
@@ -168,7 +168,7 @@ class AuthService @Inject() (
           Some(s"$email · $idType $idMasked · $city, $country"),
           Some(ip)
         )
-        (jwt.issue(user.id, user.email), UserView.from(user))
+        (jwt.issue(user.id, user.email, user.role), UserView.from(user))
       }
     } catch {
       case e: Throwable =>
@@ -183,7 +183,7 @@ class AuthService @Inject() (
       users.findByEmail(email) match {
         case Some(user) if BCrypt.checkpw(req.password, user.passwordHash) =>
           audit.log(Some(user.id), "LOGIN_SUCCESS", Some("USER"), Some(user.id.toString), None, Some(ip))
-          (jwt.issue(user.id, user.email), UserView.from(user))
+          (jwt.issue(user.id, user.email, user.role), UserView.from(user))
         case found =>
           audit.log(found.map(_.id), "LOGIN_FAILED", Some("USER"), None, Some(email), Some(ip))
           throw AppException.unauthorized("INVALID_CREDENTIALS", "Email ou mot de passe incorrect")

@@ -15,6 +15,12 @@ export class AuthService {
   private readonly userSignal = signal<User | null>(this.readUser());
   readonly user = this.userSignal.asReadonly();
   readonly isLoggedIn = computed(() => this.userSignal() !== null && this.token !== null);
+  readonly isAdmin = computed(() => this.userSignal()?.role === 'ADMIN');
+
+  /** Page d'accueil après connexion : l'espace admin pour un administrateur, le tableau de bord sinon. */
+  homeUrl(): string {
+    return this.isAdmin() ? '/admin' : '/app/dashboard';
+  }
 
   get token(): string | null {
     return localStorage.getItem(TOKEN_KEY);
@@ -30,6 +36,16 @@ export class AuthService {
 
   registerKyc(formData: FormData): Observable<AuthResponse> {
     return this.api.registerKyc(formData).pipe(tap((r) => this.store(r)));
+  }
+
+  /** Relit le profil (statut KYC, rôle) depuis le serveur. */
+  refreshUser(): Observable<User> {
+    return this.api.me().pipe(
+      tap((u) => {
+        localStorage.setItem(USER_KEY, JSON.stringify(u));
+        this.userSignal.set(u);
+      }),
+    );
   }
 
   logout(): void {

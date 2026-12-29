@@ -81,6 +81,8 @@ class WalletService @Inject() (
       throw AppException.badRequest("INVALID_STATUS", "Statut attendu : ACTIVE ou BLOCKED")
     db.withTransaction { implicit c =>
       val before = ownedWallet(userId, walletId, forUpdate = true)
+      if (before.blockedByAdmin && status == "ACTIVE")
+        throw AppException.forbidden("BLOCKED_BY_ADMIN", "Ce portefeuille a été bloqué par un administrateur : seul un administrateur peut le débloquer")
       wallets.updateStatus(walletId, status)
       audit.log(Some(userId), "WALLET_STATUS_CHANGED", Some("WALLET"), Some(walletId.toString), Some(s"${before.status} -> $status"), Some(ip))
       wallets.findById(walletId).get

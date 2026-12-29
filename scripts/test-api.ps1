@@ -107,6 +107,70 @@ Check 'Tableau de bord' ($dash.Status -eq 200 -and $dash.Body.walletCount -eq 1 
 $audit = (Invoke-Api GET /audit $null $ta).Body
 Check "Journal d'audit : $($audit.total) entrées" ($audit.total -ge 8) (($audit.items | ForEach-Object action) -join ', ')
 
+$failRef = $daily.Body.reference
+Check "Référence de l'opération refusée renvoyée ($failRef)" ($failRef -match '^TX-\d{8}-[A-Z0-9]{8}$') ($daily.Body | ConvertTo-Json -Compress)
+
+# --- Côté administrateur ---
+$adminEmail = if ($env:ADMIN_EMAIL) { $env:ADMIN_EMAIL } else { 'admin@korapay.test' }
+$adminPassword = if ($env:ADMIN_PASSWORD) { $env:ADMIN_PASSWORD } else { 'Admin12345' }
+$adm = Invoke-Api POST /auth/login @{ email = $adminEmail; password = $adminPassword }
+Check 'Connexion administrateur (rôle ADMIN)' ($adm.Status -eq 200 -and $adm.Body.user.role -eq 'ADMIN') ($adm.Body | ConvertTo-Json -Compress)
+$tadm = $adm.Body.token
+
+$forbidden = Invoke-Api GET /admin/transactions $null $ta
+Check 'Un utilisateur ne peut pas accéder à /api/admin (403)' ($forbidden.Status -eq 403) $forbidden.Status
+$anon = Invoke-Api GET /admin/overview $null $null
+Check 'Accès admin sans jeton refusé (401)' ($anon.Status -eq 401) $anon.Status
+
+$ov = Invoke-Api GET /admin/overview $null $tadm
+Check "Vue d'ensemble admin ($($ov.Body.counters.users) utilisateurs)" ($ov.Status -eq 200 -and $ov.Body.counters.users -ge 2 -and $ov.Body.recent.Count -ge 1) ($ov.Body | ConvertTo-Json -Depth 3 -Compress)
+
+$allTx = (Invoke-Api GET "/admin/transactions?q=$aliceEmail&size=50" $null $tadm).Body
+# 6 opérations initiées par Alice + la tentative refusée de Bob vers son portefeuille.
+Check "L'admin voit toutes les opérations liées à Alice, échecs compris ($($allTx.total))" ($allTx.total -eq 7) $allTx.total
+$trRow = @($allTx.items | Where-Object { $_.transaction.reference -eq $tr.Body.reference })[0]
+Check 'Transfert affiché avec émetteur et bénéficiaire' ($trRow.source.ownerEmail -eq $aliceEmail -and $trRow.target.ownerEmail -eq $bobEmail -and $trRow.initiator.email -eq $aliceEmail) ($trRow | ConvertTo-Json -Depth 3 -Compress)
+$failedOnly = (Invoke-Api GET "/admin/transactions?q=$aliceEmail&status=FAILED" $null $tadm).Body
+Check 'Filtre admin par statut FAILED' ($failedOnly.total -eq 4) $failedOnly.total
+$byUser = (Invoke-Api GET "/admin/transactions?userId=$($bob.Body.user.id)" $null $tadm).Body
+Check "Filtre admin par utilisateur (Bob : $($byUser.total))" ($byUser.total -eq 3) $byUser.total
+$byRefAdm = (Invoke-Api GET "/admin/transactions?q=$($tr.Body.reference)" $null $tadm).Body
+Check "Recherche admin par référence (vue des 2 côtés)" ($byRefAdm.total -eq 1) $byRefAdm.total
+$badDate = Invoke-Api GET '/admin/transactions?from=2026-13-45' $null $tadm
+Check 'Date de filtre invalide refusée (400)' ($badDate.Status -eq 400) $badDate.Status
+
+$usersPage = (Invoke-Api GET "/admin/users?q=$suffix" $null $tadm).Body
+Check "Liste des utilisateurs filtrée ($($usersPage.total))" ($usersPage.total -eq 2) $usersPage.total
+$aliceId = $alice.Body.user.id
+$detail = Invoke-Api GET "/admin/users/$aliceId" $null $tadm
+Check 'Fiche utilisateur avec portefeuilles et opérations' ($detail.Status -eq 200 -and $detail.Body.wallets.Count -eq 1 -and $detail.Body.recentTransactions.Count -ge 1) $detail.Status
+
+$noReason = Invoke-Api PUT "/admin/users/$aliceId/kyc" @{ status = 'REJECTED' } $tadm
+Check 'Refus KYC sans motif refusé (400)' ($noReason.Status -eq 400) $noReason.Status
+$rej = Invoke-Api PUT "/admin/users/$aliceId/kyc" @{ status = 'REJECTED'; reason = 'Pièce illisible' } $tadm
+Check 'Refus KYC avec motif' ($rej.Status -eq 200 -and $rej.Body.kycStatus -eq 'REJECTED' -and $rej.Body.kycRejectionReason -eq 'Pièce illisible') ($rej.Body | ConvertTo-Json -Compress)
+$ok = Invoke-Api PUT "/admin/users/$aliceId/kyc" @{ status = 'VERIFIED' } $tadm
+Check 'Validation KYC' ($ok.Status -eq 200 -and $ok.Body.kycStatus -eq 'VERIFIED') ($ok.Body | ConvertTo-Json -Compress)
+$me = (Invoke-Api GET /auth/me $null $ta).Body
+Check "Alice voit son KYC vérifié" ($me.kycStatus -eq 'VERIFIED') $me.kycStatus
+$userKyc = Invoke-Api PUT "/admin/users/$aliceId/kyc" @{ status = 'VERIFIED' } $ta
+Check 'Un utilisateur ne peut pas réviser un KYC (403)' ($userKyc.Status -eq 403) $userKyc.Status
+
+$admBlock = Invoke-Api PUT "/admin/wallets/$waId/status" @{ status = 'BLOCKED' } $tadm
+Check "Blocage d'un portefeuille par l'admin" ($admBlock.Status -eq 200 -and $admBlock.Body.status -eq 'BLOCKED' -and $admBlock.Body.blockedByAdmin) ($admBlock.Body | ConvertTo-Json -Compress)
+$selfUnblock = Invoke-Api PUT "/wallets/$waId/status" @{ status = 'ACTIVE' } $ta
+Check "Le propriétaire ne peut pas débloquer (403 BLOCKED_BY_ADMIN)" ($selfUnblock.Status -eq 403 -and $selfUnblock.Body.code -eq 'BLOCKED_BY_ADMIN') ($selfUnblock.Body | ConvertTo-Json -Compress)
+$blockedDep = Invoke-Api POST "/wallets/$waId/deposit" @{ amount = 10 } $ta
+Check 'Dépôt sur portefeuille bloqué par admin refusé' ($blockedDep.Status -eq 422 -and $blockedDep.Body.code -eq 'WALLET_BLOCKED' -and $blockedDep.Body.reference) ($blockedDep.Body | ConvertTo-Json -Compress)
+$admUnblock = Invoke-Api PUT "/admin/wallets/$waId/status" @{ status = 'ACTIVE' } $tadm
+Check "Déblocage par l'admin" ($admUnblock.Status -eq 200 -and $admUnblock.Body.status -eq 'ACTIVE' -and -not $admUnblock.Body.blockedByAdmin) ($admUnblock.Body | ConvertTo-Json -Compress)
+
+$globalAudit = (Invoke-Api GET "/admin/audit?q=$aliceEmail&size=100" $null $tadm).Body
+$acts = @($globalAudit.items | ForEach-Object { $_.log.action })
+Check "Journal global : décisions admin tracées" (($acts -contains 'KYC_VERIFIED') -and ($acts -contains 'WALLET_BLOCKED_BY_ADMIN') -and $globalAudit.actions.Count -ge 5) ($acts -join ', ')
+$adminAudit = (Invoke-Api GET "/admin/audit?action=ADMIN_WALLET_BLOCKED" $null $tadm).Body
+Check "Filtre du journal global par action" ($adminAudit.total -ge 1) $adminAudit.total
+
 Write-Host ''
 if ($script:failures -eq 0) { Write-Host 'Tous les tests sont passés.' -ForegroundColor Green }
 else { Write-Host "$($script:failures) test(s) en échec." -ForegroundColor Red; exit 1 }

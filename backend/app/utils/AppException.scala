@@ -1,8 +1,14 @@
 package utils
 
 import play.api.http.Status
+import play.api.libs.json.{JsObject, Json}
 
-case class AppException(status: Int, code: String, message: String) extends RuntimeException(message)
+/** `reference` : référence de l'opération refusée, quand l'échec a été tracé en base. */
+case class AppException(status: Int, code: String, message: String, reference: Option[String] = None)
+    extends RuntimeException(message) {
+  def toJson: JsObject =
+    Json.obj("code" -> code, "message" -> message) ++ reference.fold(Json.obj())(r => Json.obj("reference" -> r))
+}
 
 object AppException {
   def badRequest(code: String, message: String): AppException   = AppException(Status.BAD_REQUEST, code, message)

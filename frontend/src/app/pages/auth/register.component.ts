@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { errorMessage } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
+import { NotifyService } from '../../core/notify.service';
 import { IdDocType } from '../../core/models';
 import { BrandLogoComponent } from '../../shared/brand-logo.component';
 import { authStyles } from './auth.styles';
@@ -476,6 +477,7 @@ const kycStyles = `
 export class RegisterComponent implements OnDestroy {
   private auth = inject(AuthService);
   private router = inject(Router);
+  private notify = inject(NotifyService);
   private videoEl = viewChild<ElementRef<HTMLVideoElement>>('videoEl');
 
   readonly steps = [
@@ -832,9 +834,13 @@ export class RegisterComponent implements OnDestroy {
     this.loading.set(true);
     this.error.set(null);
     this.auth.registerKyc(fd).subscribe({
-      next: () => this.router.navigate(['/app/wallets']),
+      next: (r) => {
+        this.notify.success('Compte créé avec succès', `Bienvenue ${r.user.fullName} ! Votre dossier KYC est en cours de vérification.`);
+        this.router.navigate(['/app/wallets']);
+      },
       error: (e) => {
         this.error.set(errorMessage(e));
+        this.notify.error("Échec de l'inscription", errorMessage(e));
         this.loading.set(false);
       },
     });

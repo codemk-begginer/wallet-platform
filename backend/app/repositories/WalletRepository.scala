@@ -14,8 +14,9 @@ class WalletRepository {
   private val parser: RowParser[Wallet] =
     (long("id") ~ long("user_id") ~ str("name") ~ str("currency") ~ get[BigDecimal]("balance") ~
       get[BigDecimal]("per_transaction_limit") ~ get[BigDecimal]("daily_limit") ~ str("status") ~
-      get[Instant]("created_at")).map { case id ~ userId ~ name ~ currency ~ balance ~ perTx ~ daily ~ status ~ at =>
-      Wallet(id, userId, name, currency, balance, perTx, daily, status, at)
+      get[Instant]("created_at") ~ int("blocked_by_admin")).map {
+      case id ~ userId ~ name ~ currency ~ balance ~ perTx ~ daily ~ status ~ at ~ byAdmin =>
+        Wallet(id, userId, name, currency, balance, perTx, daily, status, at, byAdmin == 1)
     }
 
   def insert(userId: Long, name: String, currency: String, perTxLimit: BigDecimal, dailyLimit: BigDecimal)(implicit
@@ -54,4 +55,9 @@ class WalletRepository {
 
   def updateStatus(id: Long, status: String)(implicit c: Connection): Unit =
     SQL"UPDATE wallets SET status = $status WHERE id = $id".executeUpdate(): Unit
+
+  def updateStatusByAdmin(id: Long, status: String)(implicit c: Connection): Unit = {
+    val byAdmin = if (status == "BLOCKED") 1 else 0
+    SQL"UPDATE wallets SET status = $status, blocked_by_admin = $byAdmin WHERE id = $id".executeUpdate(): Unit
+  }
 }

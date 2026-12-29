@@ -2,7 +2,7 @@ package repositories
 
 import anorm.SqlParser._
 import anorm._
-import models.{KycStatus, User}
+import models.{KycStatus, Role, User}
 
 import java.sql.{Connection, Date => SqlDate, Timestamp}
 import java.time.{Instant, LocalDate}
@@ -59,6 +59,9 @@ class UserRepository {
     pinHash         <- str("pin_hash").?
     kycStatus       <- str("kyc_status").?
     termsAcceptedAt <- get[Option[Instant]]("terms_accepted_at")
+    role            <- str("role").?
+    kycReviewedAt   <- get[Option[Instant]]("kyc_reviewed_at")
+    kycRejection    <- str("kyc_rejection_reason").?
   } yield User(
     id = id,
     email = email,
@@ -84,7 +87,10 @@ class UserRepository {
     selfiePath = selfiePath,
     pinHash = pinHash,
     kycStatus = kycStatus.getOrElse(KycStatus.Pending),
-    termsAcceptedAt = termsAcceptedAt
+    termsAcceptedAt = termsAcceptedAt,
+    role = role.getOrElse(Role.User),
+    kycReviewedAt = kycReviewedAt,
+    kycRejectionReason = kycRejection
   )
 
   def nextId()(implicit c: Connection): Long =
@@ -124,4 +130,21 @@ class UserRepository {
 
   def findByIdNumberHash(hash: String)(implicit c: Connection): Option[User] =
     SQL"SELECT * FROM app_users WHERE id_number_hash = $hash".as(parser.singleOpt)
+
+  /** Les comptes administrateurs ne passent pas par le KYC : ils sont considérés comme vérifiés. */
+  def insertAdmin(email: String, fullName: String, passwordHash: String)(implicit c: Connection): User = {
+    val id = nextId()
+    SQL"""INSERT INTO app_users (id, email, full_name, password_hash, kyc_status, role)
+          VALUES ($id, $email, $fullName, $passwordHash, ${KycStatus.Verified}, ${Role.Admin})""".executeUpdate()
+    findById(id).get
+  }
+
+  def promoteToAdmin(id: Long)(implicit c: Connection): Unit =
+    SQL"UPDATE app_users SET role = ${Role.Admin} WHERE id = $id".executeUpdate(): Unit
+
+  def updateKycReview(id: Long, status: String, reason: Option[String], reviewerId: Long)(implicit c: Connection): Unit =
+    SQL"""UPDATE app_users
+          SET kyc_status = $status, kyc_rejection_reason = $reason,
+              kyc_reviewed_by = $reviewerId, kyc_reviewed_at = SYSTIMESTAMP
+          WHERE id = $id""".executeUpdate(): Unit
 }

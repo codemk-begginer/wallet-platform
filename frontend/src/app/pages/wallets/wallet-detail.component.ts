@@ -2,9 +2,10 @@ import { DecimalPipe } from '@angular/common';
 import { Component, OnInit, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { Observable } from 'rxjs';
 import { ApiService, errorMessage } from '../../core/api.service';
 import { Wallet, WalletTransaction } from '../../core/models';
+import { NotifyService, formatAmount } from '../../core/notify.service';
+import { showTxFailure, showTxSuccess } from '../../core/tx-result';
 import { TxTableComponent } from '../../shared/tx-table.component';
 
 @Component({
@@ -16,10 +17,19 @@ import { TxTableComponent } from '../../shared/tx-table.component';
     @if (wallet(); as w) {
       <div class="page-header" style="margin-top: 10px">
         <h1>{{ w.name }} <span class="badge" [class]="w.status">{{ w.status === 'ACTIVE' ? 'Actif' : 'Bloqué' }}</span></h1>
-        <button class="btn" [class.danger]="w.status === 'ACTIVE'" [class.success]="w.status !== 'ACTIVE'" (click)="toggleStatus(w)">
+        <button
+          class="btn"
+          [class.danger]="w.status === 'ACTIVE'"
+          [class.success]="w.status !== 'ACTIVE'"
+          [disabled]="busy() || w.blockedByAdmin"
+          (click)="toggleStatus(w)">
           {{ w.status === 'ACTIVE' ? 'Bloquer le portefeuille' : 'Débloquer le portefeuille' }}
         </button>
       </div>
+
+      @if (w.blockedByAdmin) {
+        <div class="alert error">Ce portefeuille a été bloqué par un administrateur. Contactez le support pour le faire débloquer.</div>
+      }
 
       <div class="grid">
         <div class="card kpi">
@@ -37,12 +47,8 @@ import { TxTableComponent } from '../../shared/tx-table.component';
         </div>
       </div>
 
-      @if (message(); as m) {
-        <div class="alert" [class.ok]="m.ok" [class.error]="!m.ok">{{ m.text }}</div>
-      }
-
       <div class="grid two">
-        <form class="card" (ngSubmit)="operate()">
+        <form class="card" (ngSubmit)="operate(w)">
           <h2>Simuler une opération</h2>
           <div class="row">
             <label>
@@ -87,12 +93,12 @@ import { TxTableComponent } from '../../shared/tx-table.component';
 })
 export class WalletDetailComponent implements OnInit {
   private api = inject(ApiService);
+  private notify = inject(NotifyService);
 
   id = input.required<string>();
   wallet = signal<Wallet | null>(null);
   history = signal<WalletTransaction[]>([]);
   error = signal<string | null>(null);
-  message = signal<{ ok: boolean; text: string } | null>(null);
   busy = signal(false);
 
   op: 'deposit' | 'withdraw' = 'deposit';
@@ -123,41 +129,68 @@ export class WalletDetailComponent implements OnInit {
     });
   }
 
-  operate(): void {
+  operate(w: Wallet): void {
     const amount = Number(this.amount);
+    const txType = this.op === 'deposit' ? 'DEPOSIT' : 'WITHDRAWAL';
     const call =
       this.op === 'deposit'
         ? this.api.deposit(this.walletId, amount, this.description || undefined)
         : this.api.withdraw(this.walletId, amount, this.description || undefined);
-    this.run(call, (tx) => {
-      this.amount = null;
-      this.description = '';
-      return `${this.op === 'deposit' ? 'Dépôt' : 'Retrait'} effectué — référence ${tx.reference}`;
+    this.busy.set(true);
+    call.subscribe({
+      next: (tx) => {
+        this.busy.set(false);
+        this.amount = null;
+        this.description = '';
+        const newBalance = w.balance + (txType === 'DEPOSIT' ? tx.amount : -tx.amount);
+        showTxSuccess(this.notify, tx, [
+          { label: 'Portefeuille', value: w.name },
+          { label: 'Nouveau solde', value: formatAmount(newBalance, tx.currency) },
+        ]);
+        this.reload();
+      },
+      error: (e) => {
+        this.busy.set(false);
+        showTxFailure(this.notify, txType, amount, w.currency, e);
+        this.reload();
+      },
     });
   }
 
   saveLimits(w: Wallet): void {
-    this.run(this.api.updateLimits(w.id, Number(this.perTx), Number(this.daily)), () => 'Plafonds mis à jour');
+    this.busy.set(true);
+    this.api.updateLimits(w.id, Number(this.perTx), Number(this.daily)).subscribe({
+      next: (updated) => {
+        this.busy.set(false);
+        this.notify.success(
+          'Plafonds mis à jour',
+          `${formatAmount(updated.perTransactionLimit, updated.currency)} par opération, ${formatAmount(updated.dailyLimit, updated.currency)} par jour.`,
+        );
+        this.reload();
+      },
+      error: (e) => {
+        this.busy.set(false);
+        this.notify.error('Plafonds non modifiés', errorMessage(e));
+        this.reload();
+      },
+    });
   }
 
   toggleStatus(w: Wallet): void {
     const next = w.status === 'ACTIVE' ? 'BLOCKED' : 'ACTIVE';
-    this.run(this.api.updateStatus(w.id, next), () => (next === 'BLOCKED' ? 'Portefeuille bloqué' : 'Portefeuille débloqué'));
-  }
-
-  private run<T>(call: Observable<T>, success: (result: T) => string): void {
     this.busy.set(true);
-    this.message.set(null);
-    call.subscribe({
-      next: (result) => {
-        this.message.set({ ok: true, text: success(result) });
+    this.api.updateStatus(w.id, next).subscribe({
+      next: () => {
         this.busy.set(false);
+        this.notify.success(
+          next === 'BLOCKED' ? 'Portefeuille bloqué' : 'Portefeuille débloqué',
+          next === 'BLOCKED' ? `« ${w.name} » n'accepte plus aucune opération.` : `« ${w.name} » est de nouveau utilisable.`,
+        );
         this.reload();
       },
       error: (e) => {
-        this.message.set({ ok: false, text: errorMessage(e) });
         this.busy.set(false);
-        this.reload();
+        this.notify.error('Changement de statut impossible', errorMessage(e));
       },
     });
   }

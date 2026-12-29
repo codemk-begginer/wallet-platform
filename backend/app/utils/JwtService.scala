@@ -16,12 +16,13 @@ class JwtService @Inject() (config: Configuration) {
   private val expirationMinutes = config.get[Int]("jwt.expirationMinutes")
   private val verifier          = JWT.require(algorithm).withIssuer(issuer).build()
 
-  def issue(userId: Long, email: String): String =
+  def issue(userId: Long, email: String, role: String): String =
     JWT
       .create()
       .withIssuer(issuer)
       .withSubject(userId.toString)
       .withClaim("email", email)
+      .withClaim("role", role)
       .withIssuedAt(Instant.now())
       .withExpiresAt(Instant.now().plus(expirationMinutes.toLong, ChronoUnit.MINUTES))
       .sign(algorithm)

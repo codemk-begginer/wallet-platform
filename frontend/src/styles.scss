@@ -123,6 +123,31 @@ td.num, th.num { text-align: right; white-space: nowrap; }
 .badge.WITHDRAWAL { background: #fef3c7; color: #92400e; }
 .badge.TRANSFER { background: #ede9fe; color: #5b21b6; }
 
+.badge.VERIFIED { background: #dcfce7; color: #166534; }
+.badge.PENDING { background: #fef3c7; color: #92400e; }
+.badge.REJECTED { background: #fee2e2; color: #991b1b; }
+.badge.ADMIN { background: #173a63; color: #fff; }
+.badge.USER { background: #eef3f8; color: #334155; }
+
+.eyebrow { margin: 0; color: #007a5e; font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+.section-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; margin-bottom: 18px; }
+.section-heading h2 { margin: 5px 0 0; font-size: 19px; letter-spacing: -.02em; }
+.section-heading a { color: #173a63; font-size: 13px; font-weight: 700; text-decoration: none; }
+.kpi { display: flex; flex-direction: column; gap: 8px; min-height: 140px; justify-content: center; border-top: 3px solid #007a5e; color: inherit; text-decoration: none; }
+.kpi.navy { border-top-color: #173a63; }
+.kpi.gold { border-top-color: #d4a017; }
+.kpi.red { border-top-color: #ce1126; }
+a.kpi:hover { background: #fbfcfd; border-color: #c9d3df; }
+.kpi-label { color: #64748b; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
+.kpi strong { font-size: clamp(26px, 3vw, 34px); line-height: 1; letter-spacing: -.04em; }
+.kpi strong small { font-size: 13px; color: #64748b; letter-spacing: 0; }
+.table-wrap { width: 100%; overflow-x: auto; }
+.clickable-row { cursor: pointer; }
+.clickable-row:hover td { background: #f8fafc; }
+.filters { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+.filters input, .filters select { min-width: 0; }
+.filters label { font-size: 12px; }
+
 .amount-in { color: #16a34a; }
 .amount-out { color: #dc2626; }
 

@@ -20,5 +20,5 @@ abstract class ApiController(cc: ControllerComponents, authAction: AuthAction)(i
     }
 
   protected def recoverApp(f: Future[Result]): Future[Result] =
-    f.recover { case e: AppException => Status(e.status)(Json.obj("code" -> e.code, "message" -> e.message)) }
+    f.recover { case e: AppException => Status(e.status)(e.toJson) }
 }

@@ -29,6 +29,9 @@ npx ng serve
 
 Comptes de démonstration : `demo@wallet.test` / `demo12345` et `marie@wallet.test` / `marie12345`.
 
+Compte administrateur (créé automatiquement au démarrage) : `admin@korapay.test` / `Admin12345`.
+Après connexion, un administrateur est redirigé vers l'espace `/admin`.
+
 Test de bout en bout de l'API (backend démarré) :
 
 ```powershell
@@ -44,6 +47,13 @@ powershell -ExecutionPolicy Bypass -File scripts\test-api.ps1
 - **Cohérence** : les portefeuilles concernés sont verrouillés (`SELECT … FOR UPDATE`, dans l'ordre des identifiants) pendant l'opération, et le solde ne peut pas devenir négatif (contrainte `CHECK`).
 - **Traçabilité** : les opérations refusées sont enregistrées avec le statut `FAILED` et leur motif ; chaque action (connexion, création, plafonds, opérations…) est écrite dans `audit_logs` avec l'adresse IP, et dans les logs applicatifs (`[TX]`, `[AUDIT]`).
 - **Tableau de bord** : soldes par devise, activité sur 30 jours, flux des 7 derniers jours, dernières opérations.
+- **Pop-ups de résultat** : chaque dépôt, retrait ou transfert ouvre une fenêtre de réussite ou d'échec avec la référence (y compris celle de la tentative refusée) ; les autres actions (connexion, création, plafonds, blocage, décisions KYC) affichent une notification.
+- **Espace administrateur** (`/admin`, rôle `ADMIN` revérifié en base à chaque requête) :
+  - vue d'ensemble de la plateforme : utilisateurs, dossiers KYC en attente, encours par devise, volumes sur 30 jours, activité des 7 derniers jours ;
+  - **toutes les transactions de tous les utilisateurs**, avec émetteur, bénéficiaire et initiateur, filtres (référence/nom/email, type, statut, devise, période, utilisateur) et volumes ;
+  - utilisateurs et KYC : consultation des pièces d'identité, validation ou refus motivé du dossier ;
+  - blocage / déblocage de portefeuilles — un portefeuille bloqué par l'admin ne peut pas être débloqué par son propriétaire ;
+  - journal global de toutes les actions, filtrable par action.
 
 ## API
 
@@ -59,11 +69,18 @@ powershell -ExecutionPolicy Bypass -File scripts\test-api.ps1
 | GET | `/api/transactions?walletId=&txType=&status=&page=&size=` | Historique paginé |
 | GET | `/api/transactions/:reference` | Recherche par référence |
 | GET | `/api/dashboard`, `/api/audit` | Tableau de bord, journal d'activité |
+| GET | `/api/admin/overview` | Admin : indicateurs de la plateforme |
+| GET | `/api/admin/transactions?q=&txType=&status=&currency=&userId=&from=&to=&page=&size=` | Admin : toutes les transactions |
+| GET | `/api/admin/users?q=&kyc=&role=`, `/api/admin/users/:id` | Admin : utilisateurs, fiche détaillée |
+| PUT | `/api/admin/users/:id/kyc` | Admin : `{ status: VERIFIED \| REJECTED, reason }` |
+| GET | `/api/admin/users/:id/kyc/:kind` | Admin : pièce KYC (`front`, `back`, `selfie`) |
+| PUT | `/api/admin/wallets/:id/status` | Admin : blocage / déblocage |
+| GET | `/api/admin/audit?q=&action=` | Admin : journal global |
 
-Toutes les routes sauf l'inscription et la connexion exigent l'en-tête `Authorization: Bearer <token>`.
-Les erreurs sont renvoyées au format `{ "code": "...", "message": "..." }`.
+Toutes les routes sauf l'inscription et la connexion exigent l'en-tête `Authorization: Bearer <token>` ; les routes `/api/admin/*` renvoient 403 pour un utilisateur standard.
+Les erreurs sont renvoyées au format `{ "code": "...", "message": "..." }`, avec `reference` lorsqu'une opération refusée a été tracée.
 
 ## Configuration
 
-`backend/conf/application.conf` lit les variables d'environnement `DB_URL`, `DB_USER`, `DB_PASSWORD`, `JWT_SECRET` et `APP_SECRET`.
+`backend/conf/application.conf` lit les variables d'environnement `DB_URL`, `DB_USER`, `DB_PASSWORD`, `JWT_SECRET` et `APP_SECRET`, ainsi que `ADMIN_EMAIL` et `ADMIN_PASSWORD` pour le compte administrateur initial.
 Les plafonds par défaut et le dépôt maximum se règlent dans la section `wallet { … }`.

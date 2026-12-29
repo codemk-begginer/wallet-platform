@@ -195,10 +195,11 @@ class TransactionService @Inject() (
   ): WalletTransaction = outcome match {
     case Right(tx) => tx
     case Left(r) =>
-      db.withTransaction { implicit c =>
+      val failed = db.withTransaction { implicit c =>
         val tx = record(r.txType, r.source, r.target, amount, r.currency, Some(r.error.message), description, userId)
         audit.log(Some(userId), "TX_FAILED", Some("TRANSACTION"), Some(tx.reference), Some(s"${r.txType} refusé : ${r.error.code}"), Some(ip))
+        tx
       }
-      throw r.error
+      throw r.error.copy(reference = Some(failed.reference))
     }
 }

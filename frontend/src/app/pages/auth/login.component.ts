@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { errorMessage } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
+import { NotifyService } from '../../core/notify.service';
 import { BrandLogoComponent } from '../../shared/brand-logo.component';
 import { authStyles } from './auth.styles';
 
@@ -40,6 +41,7 @@ import { authStyles } from './auth.styles';
 export class LoginComponent {
   private auth = inject(AuthService);
   private router = inject(Router);
+  private notify = inject(NotifyService);
 
   email = '';
   password = '';
@@ -50,9 +52,13 @@ export class LoginComponent {
     this.loading.set(true);
     this.error.set(null);
     this.auth.login(this.email, this.password).subscribe({
-      next: () => this.router.navigate(['/app/dashboard']),
+      next: (r) => {
+        this.notify.success(`Bienvenue, ${r.user.fullName}`, r.user.role === 'ADMIN' ? 'Connexion à l\'espace administrateur réussie.' : 'Connexion réussie.');
+        this.router.navigateByUrl(this.auth.homeUrl());
+      },
       error: (e) => {
         this.error.set(errorMessage(e));
+        this.notify.error('Échec de la connexion', errorMessage(e));
         this.loading.set(false);
       },
     });

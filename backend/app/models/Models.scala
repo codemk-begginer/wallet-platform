@@ -45,8 +45,16 @@ case class User(
     selfiePath: Option[String] = None,
     pinHash: Option[String] = None,
     kycStatus: String = KycStatus.Pending,
-    termsAcceptedAt: Option[Instant] = None
+    termsAcceptedAt: Option[Instant] = None,
+    role: String = Role.User,
+    kycReviewedAt: Option[Instant] = None,
+    kycRejectionReason: Option[String] = None
 )
+
+object Role {
+  val User  = "USER"
+  val Admin = "ADMIN"
+}
 
 case class Wallet(
     id: Long,
@@ -57,7 +65,8 @@ case class Wallet(
     perTransactionLimit: BigDecimal,
     dailyLimit: BigDecimal,
     status: String,
-    createdAt: Instant
+    createdAt: Instant,
+    blockedByAdmin: Boolean = false
 )
 
 case class WalletTransaction(
@@ -157,6 +166,9 @@ case class UserView(
     idIssueDate: Option[String],
     idExpiryDate: Option[String],
     kycStatus: String,
+    role: String,
+    kycReviewedAt: Option[Instant],
+    kycRejectionReason: Option[String],
     hasPin: Boolean,
     hasIdFront: Boolean,
     hasIdBack: Boolean,
@@ -183,6 +195,9 @@ object UserView {
     idIssueDate = u.idIssueDate.map(_.toString),
     idExpiryDate = u.idExpiryDate.map(_.toString),
     kycStatus = u.kycStatus,
+    role = u.role,
+    kycReviewedAt = u.kycReviewedAt,
+    kycRejectionReason = u.kycRejectionReason,
     hasPin = u.pinHash.isDefined,
     hasIdFront = u.idFrontPath.isDefined,
     hasIdBack = u.idBackPath.isDefined,
@@ -192,8 +207,63 @@ object UserView {
 
 case class Page[A](items: Seq[A], page: Int, size: Int, total: Long)
 
+case class TxParty(walletId: Long, walletName: String, ownerId: Long, ownerName: String, ownerEmail: String)
+case class TxInitiator(id: Long, fullName: String, email: String)
+case class AdminTransactionView(transaction: WalletTransaction, source: Option[TxParty], target: Option[TxParty], initiator: TxInitiator)
+
+case class AdminUserRow(
+    id: Long,
+    email: String,
+    fullName: String,
+    role: String,
+    kycStatus: String,
+    phone: Option[String],
+    country: Option[String],
+    city: Option[String],
+    createdAt: Instant,
+    walletCount: Long,
+    blockedWalletCount: Long,
+    transactionCount: Long,
+    lastActivityAt: Option[Instant]
+)
+
+case class AdminAuditRow(log: AuditLog, userEmail: Option[String], userName: Option[String])
+
+case class AdminUserDetail(user: UserView, wallets: Seq[Wallet], recentTransactions: Seq[AdminTransactionView])
+
+case class KycReviewRequest(status: String, reason: Option[String])
+case class StatusRequest(status: String)
+
 object JsonFormats {
-  implicit val userViewWrites: OWrites[UserView]             = Json.writes[UserView]
+  implicit val userViewWrites: OWrites[UserView] = OWrites { u =>
+    Json.obj(
+      "id"                 -> u.id,
+      "email"              -> u.email,
+      "fullName"           -> u.fullName,
+      "createdAt"          -> u.createdAt,
+      "phone"              -> u.phone,
+      "birthDate"          -> u.birthDate,
+      "birthPlace"         -> u.birthPlace,
+      "nationality"        -> u.nationality,
+      "country"            -> u.country,
+      "city"               -> u.city,
+      "address"            -> u.address,
+      "profession"         -> u.profession,
+      "fundsSource"        -> u.fundsSource,
+      "idType"             -> u.idType,
+      "idNumberMasked"     -> u.idNumberMasked,
+      "idIssueDate"        -> u.idIssueDate,
+      "idExpiryDate"       -> u.idExpiryDate,
+      "kycStatus"          -> u.kycStatus,
+      "role"               -> u.role,
+      "kycReviewedAt"      -> u.kycReviewedAt,
+      "kycRejectionReason" -> u.kycRejectionReason,
+      "hasPin"             -> u.hasPin,
+      "hasIdFront"         -> u.hasIdFront,
+      "hasIdBack"          -> u.hasIdBack,
+      "hasSelfie"          -> u.hasSelfie
+    ).fields.filterNot(_._2 == JsNull).foldLeft(Json.obj())(_ + _)
+  }
   implicit val walletWrites: OWrites[Wallet]                 = Json.writes[Wallet]
   implicit val txWrites: OWrites[WalletTransaction]          = Json.writes[WalletTransaction]
   implicit val auditWrites: OWrites[AuditLog]                = Json.writes[AuditLog]
@@ -203,6 +273,15 @@ object JsonFormats {
   implicit val limitsReads: Reads[UpdateLimitsRequest]       = Json.reads[UpdateLimitsRequest]
   implicit val amountReads: Reads[AmountRequest]             = Json.reads[AmountRequest]
   implicit val transferReads: Reads[TransferRequest]         = Json.reads[TransferRequest]
+  implicit val kycReviewReads: Reads[KycReviewRequest]       = Json.reads[KycReviewRequest]
+  implicit val statusReads: Reads[StatusRequest]             = Json.reads[StatusRequest]
+
+  implicit val txPartyWrites: OWrites[TxParty]               = Json.writes[TxParty]
+  implicit val txInitiatorWrites: OWrites[TxInitiator]       = Json.writes[TxInitiator]
+  implicit val adminTxWrites: OWrites[AdminTransactionView]  = Json.writes[AdminTransactionView]
+  implicit val adminUserRowWrites: OWrites[AdminUserRow]     = Json.writes[AdminUserRow]
+  implicit val adminAuditWrites: OWrites[AdminAuditRow]      = Json.writes[AdminAuditRow]
+  implicit val adminUserDetailWrites: OWrites[AdminUserDetail] = Json.writes[AdminUserDetail]
 
   implicit def pageWrites[A: Writes]: OWrites[Page[A]] = OWrites { p =>
     Json.obj("items" -> p.items, "page" -> p.page, "size" -> p.size, "total" -> p.total)

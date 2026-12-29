@@ -4,6 +4,8 @@ import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { ApiService, errorMessage } from '../../core/api.service';
 import { Wallet } from '../../core/models';
+import { NotifyService, formatAmount } from '../../core/notify.service';
+import { showTxFailure, showTxSuccess } from '../../core/tx-result';
 
 @Component({
   selector: 'app-wallets',
@@ -35,7 +37,6 @@ import { Wallet } from '../../core/models';
     </div>
 
     @if (error()) { <div class="alert error">{{ error() }}</div> }
-    @if (notice()) { <div class="alert ok">{{ notice() }}</div> }
 
     <div class="card data-card">
       <div class="table-toolbar">
@@ -69,8 +70,10 @@ import { Wallet } from '../../core/models';
 
       @if (wallets().length === 0) {
         <div class="empty">
-          <p class="muted">Aucun portefeuille pour l'instant.</p>
-          <button class="btn ghost" type="button" (click)="openCreateDialog()">Créer mon premier portefeuille</button>
+          <img class="empty-img" src="/images/empty-wallet.jpg" alt="Portefeuille vide" />
+          <strong>Aucun portefeuille pour l'instant</strong>
+          <p class="muted">Créez votre premier portefeuille pour commencer à simuler dépôts, retraits et transferts.</p>
+          <button class="btn" type="button" (click)="openCreateDialog()">Créer mon premier portefeuille</button>
         </div>
       } @else if (filteredWallets().length === 0) {
         <div class="empty">
@@ -109,7 +112,7 @@ import { Wallet } from '../../core/models';
                   <td>
                     <span class="status-badge" [class]="w.status">
                       <i class="status-dot" aria-hidden="true"></i>
-                      {{ w.status === 'ACTIVE' ? 'Actif' : 'Bloqué' }}
+                      {{ w.status === 'ACTIVE' ? 'Actif' : w.blockedByAdmin ? 'Bloqué par l’admin' : 'Bloqué' }}
                     </span>
                   </td>
                   <td class="num balance-cell tabular">{{ w.balance | number: '1.2-2' }} <span class="curr-sub">{{ w.currency }}</span></td>
@@ -152,9 +155,10 @@ import { Wallet } from '../../core/models';
                             [class.danger]="w.status === 'ACTIVE'"
                             [class.success]="w.status !== 'ACTIVE'"
                             role="menuitem"
-                            [disabled]="busyId() === w.id"
+                            [disabled]="busyId() === w.id || w.blockedByAdmin"
+                            [title]="w.blockedByAdmin ? 'Seul un administrateur peut débloquer ce portefeuille' : ''"
                             (click)="toggleStatus(w)">
-                            {{ w.status === 'ACTIVE' ? 'Bloquer' : 'Débloquer' }}
+                            {{ w.status === 'ACTIVE' ? 'Bloquer' : w.blockedByAdmin ? 'Bloqué par l’admin' : 'Débloquer' }}
                           </button>
                         </div>
                       }
@@ -362,8 +366,9 @@ import { Wallet } from '../../core/models';
     .status-badge.ACTIVE .status-dot { background: #16a34a; }
     .status-badge.BLOCKED { background: #fee2e2; color: #991b1b; }
     .status-badge.BLOCKED .status-dot { background: #dc2626; }
-    .empty { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 38px 16px; }
-    .empty p { margin: 0; }
+    .empty { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 38px 16px; text-align: center; }
+    .empty p { margin: 0; max-width: 420px; }
+    .empty-img { width: 220px; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 4px; border: 1px solid #dfe5ec; }
     .form-body { display: flex; flex-direction: column; gap: 14px; }
     .form-body input, .form-body select { width: 100%; }
     .field-group { display: flex; flex-direction: column; gap: 6px; }
@@ -384,6 +389,7 @@ import { Wallet } from '../../core/models';
 export class WalletsComponent implements OnInit {
   private api = inject(ApiService);
   private router = inject(Router);
+  private notify = inject(NotifyService);
   private nameInput = viewChild<ElementRef<HTMLInputElement>>('nameInput');
   private opAmountInput = viewChild<ElementRef<HTMLInputElement>>('opAmountInput');
 
@@ -396,7 +402,6 @@ export class WalletsComponent implements OnInit {
   wallets = signal<Wallet[]>([]);
   activeWallets = computed(() => this.wallets().filter((w) => w.status === 'ACTIVE'));
   error = signal<string | null>(null);
-  notice = signal<string | null>(null);
   createError = signal<string | null>(null);
   createDialogOpen = signal(false);
   creating = signal(false);
@@ -466,17 +471,18 @@ export class WalletsComponent implements OnInit {
     const next = w.status === 'ACTIVE' ? 'BLOCKED' : 'ACTIVE';
     this.openMenuId.set(null);
     this.busyId.set(w.id);
-    this.error.set(null);
-    this.notice.set(null);
     this.api.updateStatus(w.id, next).subscribe({
       next: () => {
         this.busyId.set(null);
-        this.notice.set(`Portefeuille « ${w.name} » ${next === 'BLOCKED' ? 'bloqué' : 'débloqué'}.`);
+        this.notify.success(
+          next === 'BLOCKED' ? 'Portefeuille bloqué' : 'Portefeuille débloqué',
+          next === 'BLOCKED' ? `« ${w.name} » n'accepte plus aucune opération.` : `« ${w.name} » est de nouveau utilisable.`,
+        );
         this.load();
       },
       error: (e) => {
         this.busyId.set(null);
-        this.error.set(errorMessage(e));
+        this.notify.error('Changement de statut impossible', errorMessage(e));
       },
     });
   }
@@ -515,20 +521,26 @@ export class WalletsComponent implements OnInit {
         ? this.api.deposit(walletId, amount, desc)
         : this.api.withdraw(walletId, amount, desc);
 
+    const wallet = this.selectedOpWallet();
+    const txType = this.opType === 'deposit' ? 'DEPOSIT' : 'WITHDRAWAL';
+
     this.opBusy.set(true);
     this.opError.set(null);
-    this.notice.set(null);
     call.subscribe({
       next: (tx) => {
         this.opBusy.set(false);
         this.opDialogOpen.set(false);
-        const label = this.opType === 'deposit' ? 'Dépôt' : 'Retrait';
-        this.notice.set(`${label} de ${tx.amount.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${tx.currency} effectué — référence ${tx.reference}`);
+        const newBalance = wallet ? wallet.balance + (txType === 'DEPOSIT' ? tx.amount : -tx.amount) : null;
+        showTxSuccess(this.notify, tx, [
+          ...(wallet ? [{ label: 'Portefeuille', value: wallet.name }] : []),
+          ...(newBalance !== null ? [{ label: 'Nouveau solde', value: formatAmount(newBalance, tx.currency) }] : []),
+        ]);
         this.load();
       },
       error: (e) => {
         this.opBusy.set(false);
         this.opError.set(errorMessage(e));
+        showTxFailure(this.notify, txType, amount, wallet?.currency, e);
         this.load();
       },
     });
@@ -573,15 +585,17 @@ export class WalletsComponent implements OnInit {
     this.creating.set(true);
     this.createError.set(null);
     this.api.createWallet(trimmed, this.currency).subscribe({
-      next: () => {
+      next: (w) => {
         this.name = '';
         this.currency = 'XAF';
         this.creating.set(false);
         this.createDialogOpen.set(false);
+        this.notify.success('Portefeuille créé', `« ${w.name} » (${w.currency}) est prêt à être utilisé.`);
         this.load();
       },
       error: (e) => {
         this.createError.set(errorMessage(e));
+        this.notify.error('Création impossible', errorMessage(e));
         this.creating.set(false);
       },
     });

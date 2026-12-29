@@ -22,3 +22,13 @@ GET     /api/transactions/:reference       controllers.TransactionController.byR
 # Tableau de bord et journal
 GET     /api/dashboard                     controllers.DashboardController.summary()
 GET     /api/audit                         controllers.DashboardController.audit(page: Int ?= 0, size: Int ?= 50)
+
+# Administration (rôle ADMIN)
+GET     /api/admin/overview                controllers.AdminController.overview()
+GET     /api/admin/transactions            controllers.AdminController.transactions(q: Option[String], txType: Option[String], status: Option[String], currency: Option[String], userId: Option[Long], from: Option[String], to: Option[String], page: Int ?= 0, size: Int ?= 20)
+GET     /api/admin/users                   controllers.AdminController.users(q: Option[String], kyc: Option[String], role: Option[String], page: Int ?= 0, size: Int ?= 20)
+GET     /api/admin/users/:id               controllers.AdminController.user(id: Long)
+PUT     /api/admin/users/:id/kyc           controllers.AdminController.reviewKyc(id: Long)
+GET     /api/admin/users/:id/kyc/:kind     controllers.AdminController.kycDocument(id: Long, kind: String)
+PUT     /api/admin/wallets/:id/status      controllers.AdminController.updateWalletStatus(id: Long)
+GET     /api/admin/audit                   controllers.AdminController.audit(q: Option[String], action: Option[String], page: Int ?= 0, size: Int ?= 50)

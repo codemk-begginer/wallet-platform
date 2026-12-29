@@ -1,21 +1,8 @@
 import { DatePipe } from '@angular/common';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { ApiService, errorMessage } from '../../core/api.service';
+import { actionLabel } from '../../core/audit-labels';
 import { AuditLog, Page } from '../../core/models';
-
-const ACTION_LABELS: Record<string, string> = {
-  USER_REGISTERED: 'Inscription',
-  LOGIN_SUCCESS: 'Connexion réussie',
-  LOGIN_FAILED: 'Échec de connexion',
-  WALLET_CREATED: 'Création de portefeuille',
-  LIMITS_UPDATED: 'Modification des plafonds',
-  WALLET_STATUS_CHANGED: 'Changement de statut',
-  DEPOSIT: 'Dépôt',
-  WITHDRAWAL: 'Retrait',
-  TRANSFER: 'Transfert émis',
-  TRANSFER_RECEIVED: 'Transfert reçu',
-  TX_FAILED: 'Opération refusée',
-};
 
 @Component({
   selector: 'app-audit',
@@ -36,7 +23,7 @@ const ACTION_LABELS: Record<string, string> = {
             @for (log of p.items; track log.id) {
               <tr>
                 <td>{{ log.createdAt | date: 'dd/MM/yyyy HH:mm:ss' }}</td>
-                <td><strong [class.amount-out]="log.action.includes('FAILED')">{{ label(log.action) }}</strong></td>
+                <td><strong [class.amount-out]="log.action.includes('FAILED') || log.action.includes('REJECTED') || log.action.includes('BLOCKED')">{{ label(log.action) }}</strong></td>
                 <td class="mono small">{{ log.entityType ?? '' }} {{ log.entityId ?? '' }}</td>
                 <td class="small">{{ log.details ?? '' }}</td>
                 <td class="small muted">{{ log.ipAddress ?? '' }}</td>
@@ -66,7 +53,7 @@ export class AuditComponent implements OnInit {
   }
 
   label(action: string): string {
-    return ACTION_LABELS[action] ?? action;
+    return actionLabel(action);
   }
 
   pages(p: Page<unknown>): number {

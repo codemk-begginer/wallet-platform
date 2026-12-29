@@ -3,7 +3,9 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 import { ApiService, errorMessage } from '../../core/api.service';
-import { Wallet, WalletTransaction } from '../../core/models';
+import { Wallet } from '../../core/models';
+import { NotifyService } from '../../core/notify.service';
+import { showTxFailure, showTxSuccess } from '../../core/tx-result';
 
 @Component({
   selector: 'app-transfer',
@@ -11,6 +13,7 @@ import { Wallet, WalletTransaction } from '../../core/models';
   template: `
     <h1>Transfert entre utilisateurs</h1>
 
+    <div class="transfer-layout">
     <form class="card form" (ngSubmit)="submit()">
       <label>
         Portefeuille source
@@ -65,18 +68,31 @@ import { Wallet, WalletTransaction } from '../../core/models';
       }
 
       @if (error()) { <div class="alert error">{{ error() }}</div> }
-      @if (result(); as tx) {
-        <div class="alert ok">
-          Transfert de {{ tx.amount | number: '1.2-2' }} {{ tx.currency }} effectué.
-          Référence : <strong class="mono">{{ tx.reference }}</strong>
-        </div>
-      }
 
-      <button class="btn" type="submit" [disabled]="busy() || !sourceId || !amount">Envoyer</button>
+      <button class="btn" type="submit" [disabled]="busy() || !sourceId || !amount">{{ busy() ? 'Envoi…' : 'Envoyer' }}</button>
     </form>
+
+    <aside class="card side">
+      <img src="/images/transfer.jpg" alt="Deux téléphones échangeant un paiement" />
+      <div class="side-body">
+        <h2>Avant d'envoyer</h2>
+        <ul>
+          <li>Le bénéficiaire doit avoir un portefeuille <strong>actif</strong> dans la même devise.</li>
+          <li>Chaque transfert reçoit une <strong>référence unique</strong>, visible des deux côtés.</li>
+          <li>Une tentative refusée est tout de même <strong>tracée</strong> dans votre historique.</li>
+        </ul>
+      </div>
+    </aside>
+    </div>
   `,
   styles: `
-    .form { display: flex; flex-direction: column; gap: 14px; max-width: 720px; }
+    .transfer-layout { display: grid; grid-template-columns: minmax(0, 720px) minmax(260px, 340px); gap: 18px; align-items: start; }
+    .form { display: flex; flex-direction: column; gap: 14px; margin-bottom: 0; }
+    .side { padding: 0; overflow: hidden; }
+    .side img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+    .side-body { padding: 16px 18px 6px; }
+    .side ul { margin: 0; padding-left: 18px; color: #475569; line-height: 1.55; display: flex; flex-direction: column; gap: 8px; }
+    @media (max-width: 1000px) { .transfer-layout { grid-template-columns: 1fr; } .side { display: none; } }
     .radio { flex-direction: row; align-items: center; gap: 6px; }
     .radio input { min-width: 0; }
   `,
@@ -87,8 +103,8 @@ export class TransferComponent implements OnInit {
 
   wallets = signal<Wallet[]>([]);
   activeWallets = computed(() => this.wallets().filter((w) => w.status === 'ACTIVE'));
+  private notify = inject(NotifyService);
   error = signal<string | null>(null);
-  result = signal<WalletTransaction | null>(null);
   busy = signal(false);
 
   sourceId: number | null = null;
@@ -127,20 +143,30 @@ export class TransferComponent implements OnInit {
 
   submit(): void {
     if (this.sourceId === null) return;
+    const source = this.source();
+    const amount = Number(this.amount);
+    const recipient =
+      this.mode === 'email'
+        ? this.recipientEmail.trim()
+        : this.mode === 'own'
+          ? (this.wallets().find((w) => w.id === Number(this.targetId))?.name ?? `Portefeuille n° ${this.targetId}`)
+          : `Portefeuille n° ${this.targetId}`;
     this.busy.set(true);
     this.error.set(null);
-    this.result.set(null);
     this.api
       .transfer({
         sourceWalletId: this.sourceId,
         targetWalletId: this.mode !== 'email' && this.targetId ? Number(this.targetId) : undefined,
         recipientEmail: this.mode === 'email' ? this.recipientEmail : undefined,
-        amount: Number(this.amount),
+        amount,
         description: this.description || undefined,
       })
       .subscribe({
         next: (tx) => {
-          this.result.set(tx);
+          showTxSuccess(this.notify, tx, [
+            ...(source ? [{ label: 'Depuis', value: source.name }] : []),
+            { label: 'Vers', value: recipient },
+          ]);
           this.amount = null;
           this.description = '';
           this.busy.set(false);
@@ -148,6 +174,7 @@ export class TransferComponent implements OnInit {
         },
         error: (e) => {
           this.error.set(errorMessage(e));
+          showTxFailure(this.notify, 'TRANSFER', amount, source?.currency, e);
           this.busy.set(false);
         },
       });

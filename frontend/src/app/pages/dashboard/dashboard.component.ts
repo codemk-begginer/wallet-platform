@@ -3,6 +3,7 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { forkJoin } from 'rxjs';
 import { ApiService, errorMessage } from '../../core/api.service';
+import { AuthService } from '../../core/auth.service';
 import { DashboardSummary, Wallet } from '../../core/models';
 import { TxTableComponent } from '../../shared/tx-table.component';
 
@@ -18,24 +19,42 @@ interface ChartDay {
   imports: [DecimalPipe, RouterLink, TxTableComponent],
   template: `
     <div class="dashboard-heading">
-      <div>
+      <div class="heading-text">
         <p class="eyebrow">Vue d'ensemble</p>
-        <h1>Bonjour, voici votre activité.</h1>
+        <h1>Bonjour{{ firstName() ? ', ' + firstName() : '' }}, voici votre activité.</h1>
         <p class="heading-copy">Suivez vos soldes et vos opérations simulées en un coup d'œil.</p>
-      </div>
-      <div class="heading-actions">
-        <a class="btn ghost" routerLink="/app/wallets">Mes portefeuilles</a>
-        <a class="btn" routerLink="/app/transfer">Faire un transfert</a>
+        <div class="heading-actions">
+          <a class="btn ghost" routerLink="/app/wallets">Mes portefeuilles</a>
+          <a class="btn" routerLink="/app/transfer">Faire un transfert</a>
+        </div>
       </div>
     </div>
+
+    @if (auth.user()?.kycStatus; as kyc) {
+      @if (kyc !== 'VERIFIED') {
+        <div class="kyc-note" [class.rejected]="kyc === 'REJECTED'">
+          @if (kyc === 'PENDING') {
+            <strong>Dossier KYC en cours de vérification.</strong>
+            <span>Un administrateur va contrôler vos pièces d'identité. Vous pouvez déjà utiliser la plateforme.</span>
+          } @else {
+            <strong>Dossier KYC refusé.</strong>
+            <span>Motif : {{ auth.user()?.kycRejectionReason || 'non précisé' }}</span>
+          }
+        </div>
+      }
+    }
 
     @if (error()) { <div class="alert error">{{ error() }}</div> }
 
     @if (summary(); as s) {
       @if (s.walletCount === 0) {
-        <div class="card">
-          <h2>Bienvenue !</h2>
-          <p>Vous n'avez pas encore de portefeuille. <a routerLink="/app/wallets">Créez-en un</a> pour commencer à simuler des opérations.</p>
+        <div class="card welcome">
+          <img src="/images/empty-wallet.jpg" alt="Portefeuille vide" />
+          <div>
+            <h2>Bienvenue sur KoraPay !</h2>
+            <p class="muted">Vous n'avez pas encore de portefeuille. Créez-en un pour commencer à simuler dépôts, retraits et transferts.</p>
+            <a class="btn" routerLink="/app/wallets">Créer mon premier portefeuille</a>
+          </div>
         </div>
       }
 
@@ -182,10 +201,17 @@ interface ChartDay {
   `,
   styles: `
     :host { font-family: 'Manrope Variable', 'Segoe UI', sans-serif; }
-    .dashboard-heading { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; margin-bottom: 28px; }
+    .dashboard-heading { position: relative; display: flex; align-items: center; min-height: 210px; margin-bottom: 22px; padding: 28px 32px; border: 1px solid #dfe5ec; border-radius: 3px; overflow: hidden;
+      background: linear-gradient(90deg, #ffffff 0%, rgba(255,255,255,.96) 38%, rgba(255,255,255,.55) 62%, rgba(255,255,255,0) 82%), url('/images/dashboard-hero.jpg') right center / cover no-repeat; }
+    .heading-text { max-width: 560px; }
     .dashboard-heading h1 { margin: 4px 0 8px; font-size: clamp(28px, 3vw, 38px); line-height: 1.15; }
-    .heading-copy { margin: 0; color: #64748b; font-size: 15px; }
+    .heading-copy { margin: 0 0 18px; color: #64748b; font-size: 15px; }
     .heading-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+    .kyc-note { display: flex; gap: 8px; flex-wrap: wrap; padding: 10px 14px; margin-bottom: 18px; background: #eef3f8; border-left: 3px solid #173a63; color: #172033; font-size: 13px; }
+    .kyc-note.rejected { background: #fef2f2; border-left-color: #dc2626; color: #991b1b; }
+    .welcome { display: flex; align-items: center; gap: 22px; }
+    .welcome img { width: 180px; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 3px; border: 1px solid #dfe5ec; }
+    .welcome p { margin: 0 0 14px; max-width: 520px; }
     .eyebrow { margin: 0; color: #007a5e; font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
     .kpi { position: relative; display: flex; flex-direction: column; gap: 8px; min-height: 150px; justify-content: center; border-top: 3px solid #007a5e; }
     .kpi-label { display: flex; align-items: center; gap: 8px; color: #64748b; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
@@ -214,7 +240,8 @@ interface ChartDay {
     .currency-code { font-size: 12px; font-weight: 700; color: #334155; }
     .accounts-card tbody tr:last-child td { border-bottom: none; }
     @media (max-width: 700px) {
-      .dashboard-heading { align-items: flex-start; flex-direction: column; }
+      .dashboard-heading { align-items: flex-start; flex-direction: column; padding: 22px 18px; background: #fff; }
+      .welcome { flex-direction: column; align-items: flex-start; }
       .heading-actions { width: 100%; }
       .heading-actions .btn { flex: 1; text-align: center; }
       .section-heading { align-items: center; }
@@ -223,7 +250,9 @@ interface ChartDay {
 })
 export class DashboardComponent implements OnInit {
   private api = inject(ApiService);
+  auth = inject(AuthService);
 
+  firstName = computed(() => this.auth.user()?.fullName?.split(' ')[0] ?? '');
   summary = signal<DashboardSummary | null>(null);
   wallets = signal<Wallet[]>([]);
   error = signal<string | null>(null);
@@ -256,6 +285,7 @@ export class DashboardComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    this.auth.refreshUser().subscribe({ error: () => undefined });
     forkJoin({ summary: this.api.dashboard(), wallets: this.api.wallets() }).subscribe({
       next: ({ summary, wallets }) => {
         this.summary.set(summary);

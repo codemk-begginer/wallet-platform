@@ -18,7 +18,7 @@ class JsonErrorHandler extends HttpErrorHandler with Logging {
 
   override def onServerError(request: RequestHeader, exception: Throwable): Future[Result] =
     Future.successful(unwrap(exception) match {
-      case e: AppException => Status(e.status)(Json.obj("code" -> e.code, "message" -> e.message))
+      case e: AppException => Status(e.status)(e.toJson)
       case e =>
         logger.error(s"Erreur serveur sur ${request.method} ${request.uri}", e)
         InternalServerError(Json.obj("code" -> "INTERNAL_ERROR", "message" -> "Une erreur interne est survenue"))

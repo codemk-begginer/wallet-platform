@@ -97,6 +97,11 @@ export class ApiService {
   }
 }
 
+/** Référence de l'opération refusée, quand le backend l'a tracée en base. */
+export function errorReference(err: unknown): string | undefined {
+  return err instanceof HttpErrorResponse ? err.error?.reference : undefined;
+}
+
 export function errorMessage(err: unknown): string {
   if (err instanceof HttpErrorResponse) {
     if (err.status === 0) return 'Serveur injoignable. Vérifiez que le backend est démarré.';
